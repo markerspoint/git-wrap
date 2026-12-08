@@ -29,7 +29,7 @@ Each slide opens with a one-line question, then reveals its parts in time with t
 
 ## How the top language is worked out
 
-With a `GITHUB_TOKEN`: for the ten repositories you committed to most, the app takes a spread of up to eight of your own commits from the year and measures which languages the changed lines were in (by file extension, skipping lock files, bundles and vendored code). Each sampled commit counts the same, and each repository is weighted by how many commits you made there. This costs up to about 90 extra API calls per person; commit details are cached for 30 days.
+With a `GITHUB_TOKEN`: for the ten repositories you committed to most, the app takes a spread of up to eight of your own commits from the year and measures which languages the changed lines were in (by file extension, skipping lock files, bundles and vendored code). Template and styling files (Blade, HTML, CSS) are not ranked, so the slide answers "which programming language". Each sampled commit counts the same, and each repository is weighted by how many commits you made there. This costs up to about 90 extra API calls per person; commit details are cached for 30 days.
 
 Repositories outside that top ten, or where sampling fails, are estimated instead from the mix of code in the repository, with template and styling languages (Blade, HTML, CSS) left out, because repository contents say what is there, not what you wrote.
 

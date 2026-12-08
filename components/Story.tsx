@@ -526,7 +526,7 @@ function buildSlides(s: WrappedStats): Slide[] {
     const ink = inkFor(top.color);
     const basis =
       s.languageBasis === "changes"
-        ? "Measured from the lines you changed in a sample of your commits this year."
+        ? "Measured from the lines you changed in a sample of your commits this year. Templates and styles (Blade, HTML, CSS) are not ranked."
         : s.source === "mock"
           ? "Sample data."
           : "Estimated from the code in the repositories you worked on. Template and styling languages (Blade, HTML, CSS) are left out.";

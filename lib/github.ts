@@ -151,8 +151,9 @@ const SKIP = /(^|\/)(node_modules|vendor|dist|build|public\/build|\.next|storage
 
 function languageOf(file: string): string | null {
   if (SKIP.test(file)) return null;
-  if (file.endsWith(".blade.php")) return "Blade";
-  return EXT[file.split(".").pop()?.toLowerCase() ?? ""] ?? null;
+  if (file.endsWith(".blade.php")) return null; // templates and styles are not ranked, see MARKUP
+  const lang = EXT[file.split(".").pop()?.toLowerCase() ?? ""] ?? null;
+  return lang && !MARKUP.includes(lang) ? lang : null;
 }
 
 const REPOS_SAMPLED = 10;
