@@ -70,9 +70,9 @@ export const SLIDE_THEMES: Theme[] = [
   makeTheme(18, "title", LANG.Go, "#001a22", LANG.HTML),
 ];
 
-export const STYLES = ["graph", "number", "summary"] as const;
+export const STYLES = ["bento", "list", "grid"] as const;
 export type CardStyle = (typeof STYLES)[number];
-export const STYLE_NAMES: Record<CardStyle, string> = { graph: "Graph", number: "Big number", summary: "Summary" };
+export const STYLE_NAMES: Record<CardStyle, string> = { bento: "Bento", list: "List", grid: "Grid" };
 
 export function getTheme(id: unknown): Theme {
   const n = Number(id);
@@ -80,7 +80,7 @@ export function getTheme(id: unknown): Theme {
 }
 
 export function getStyle(s: unknown): CardStyle {
-  return (STYLES as readonly string[]).includes(String(s)) ? (s as CardStyle) : "graph";
+  return (STYLES as readonly string[]).includes(String(s)) ? (s as CardStyle) : "bento";
 }
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

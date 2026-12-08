@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { Card, CARD_H, CARD_W } from "@/lib/card";
 import { MONA } from "@/lib/fonts";
 import { getWrapped, WrappedError } from "@/lib/github";
 import { litLevel, textToColumns } from "@/lib/pixels";
@@ -31,8 +32,14 @@ export async function GET(req: Request) {
     return new ImageResponse(<div style={{ ...frame(t), alignItems: "center", justifyContent: "center", fontSize: 36 }}>{msg}</div>, opts);
   }
 
-  const body = style === "number" ? <BigNumber s={s} t={t} /> : style === "summary" ? <Summary s={s} t={t} /> : <Graph s={s} t={t} />;
-  return new ImageResponse(body, { ...opts, headers: { "Cache-Control": "public, max-age=3600, s-maxage=3600" } });
+  const cache = { "Cache-Control": "public, max-age=3600, s-maxage=3600" };
+  // format=story is the tall card people save and post; the default wide one is for link previews
+  if (sp.get("format") === "story") {
+    const host = new URL(req.url).host;
+    return new ImageResponse(<Card style={style} s={s} t={t} host={host} />, { width: CARD_W, height: CARD_H, fonts, headers: cache });
+  }
+  const body = style === "list" ? <BigNumber s={s} t={t} /> : style === "grid" ? <Summary s={s} t={t} /> : <Graph s={s} t={t} />;
+  return new ImageResponse(body, { ...opts, headers: cache });
 }
 
 /* ---------- pieces ---------- */

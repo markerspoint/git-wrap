@@ -15,7 +15,7 @@ Each slide is a flat, full-bleed colour pair taken from the colours GitHub uses 
   - Top languages
   - Stars earned + MVP repo
   - A one-line title for the year (e.g. "Streak keeper", "Weekend builder"), backed by the stat that earned it
-- **Save image**: three layouts (Graph, Big number, Summary) × five language-colour themes (TypeScript, JavaScript, CSS, Shell, Ruby). Rendered as a 1200×630 PNG at `/og`, so links unfurl nicely on X, Slack, Discord, etc.
+- **Save and share**: the last slide is a swipeable set of tall 1080×1920 cards in three layouts (Bento, List, Grid) and five colours. "Share" sends the picture itself where the phone supports it; "Save image" downloads it. `/og?format=story` renders the tall card, and plain `/og` renders the wide 1200×630 one used for link previews.
 - **Compare** (`/vs?a=<user>&b=<user>`): compare two devs' contributions, commits, streaks, active days, PRs, stars and followers.
 - **Demo mode**: add `&mock=1` to any URL for generated data (no API calls).
 - **Past years**: `/2025?u=<username>` works for any year from 2008 on.
@@ -64,7 +64,7 @@ app/
   page.tsx            landing
   [year]/page.tsx     story for a user/year
   vs/page.tsx         compare two accounts
-  og/route.tsx        share image PNG (graph | number | summary)
+  og/route.tsx        share images: tall cards (lib/card.tsx) and wide link previews
   api/wrapped/        JSON stats
 components/Story.tsx  slides, autoplay, save/share UI
 components/Cells.tsx  numbers drawn in contribution cells

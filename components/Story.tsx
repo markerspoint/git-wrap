@@ -238,23 +238,51 @@ export default function Story({
     return () => window.removeEventListener("keydown", onKey);
   }, [next, prev]);
 
-  const q = new URLSearchParams({ u: s.login, year: String(s.year), theme: String(themeId), style });
-  if (mock) q.set("mock", "1");
-  const imgUrl = `/og?${q}`;
+  const cardUrl = (st: CardStyle) => {
+    const q = new URLSearchParams({ u: s.login, year: String(s.year), theme: String(themeId), style: st, format: "story" });
+    if (mock) q.set("mock", "1");
+    return `/og?${q}`;
+  };
   const pq = new URLSearchParams({ u: s.login, theme: String(themeId), style });
   if (mock) pq.set("mock", "1");
   const pageUrl = `/${s.year}?${pq}`;
+
+  // the card carousel: the layout in the middle is the one that gets saved or shared
+  const reel = useRef<HTMLDivElement>(null);
+  function onReelScroll() {
+    const el = reel.current;
+    if (!el) return;
+    const mid = el.scrollLeft + el.clientWidth / 2;
+    const centre = (n: Element) => (n as HTMLElement).offsetLeft + (n as HTMLElement).offsetWidth / 2;
+    let best = 0;
+    [...el.children].forEach((c, k) => {
+      if (Math.abs(centre(c) - mid) < Math.abs(centre(el.children[best]) - mid)) best = k;
+    });
+    if (STYLES[best] !== style) setStyle(STYLES[best]);
+  }
+  function pickStyle(st: CardStyle) {
+    const el = reel.current;
+    const node = el?.children[STYLES.indexOf(st)] as HTMLElement | undefined;
+    if (el && node) el.scrollTo({ left: node.offsetLeft + node.offsetWidth / 2 - el.clientWidth / 2, behavior: "smooth" });
+  }
+  const onShare = i === last;
+  useEffect(() => {
+    if (onShare) pickStyle(style);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onShare]);
 
   async function share() {
     const url = location.origin + pageUrl;
     const text = `${plural(s.totalContributions, "contribution")} on GitHub in ${s.year}, longest streak ${plural(s.longestStreak, "day")}.`;
     try {
-      if (navigator.share) await navigator.share({ title: `${s.year} on GitHub`, text, url });
-      else {
-        await navigator.clipboard.writeText(url);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }
+      // share the picture itself where the phone allows it, otherwise the link
+      const blob = await (await fetch(cardUrl(style))).blob();
+      const file = new File([blob], `${s.login}-${s.year}.png`, { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file], text: `${text} ${url}` });
+      if (navigator.share) return await navigator.share({ title: `${s.year} on GitHub`, text, url });
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
     } catch {}
   }
 
@@ -307,42 +335,51 @@ export default function Story({
           </section>
         ) : (
           <section className={`slide share${from !== i ? " wipe" : ""}`} key="share" style={vars(current)}>
-            <h2 className="say">Save your {s.year}</h2>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className="share-img" src={imgUrl} alt={`Image summarising @${s.login}'s ${s.year}`} key={imgUrl} />
-            <div className="opts">
-              <div className="opt">
-                <span>Layout</span>
-                <div className="seg">
-                  {STYLES.map((st) => (
-                    <button key={st} aria-pressed={st === style} onClick={() => setStyle(st)}>
-                      {STYLE_NAMES[st]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="opt">
-                <span>Colours</span>
-                {THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    className="swatch"
-                    style={{ background: t.bg }}
-                    aria-pressed={t.id === themeId}
-                    onClick={() => setThemeId(t.id)}
-                    title={t.name}
-                    aria-label={t.name}
-                  >
-                    <i style={{ background: t.pop }} />
-                  </button>
-                ))}
-              </div>
+            <div className="share-top">
+              <h2 className="say">Save your {s.year}</h2>
+              <span>Swipe for layouts</span>
+            </div>
+            <div className="reel-cards" ref={reel} onScroll={onReelScroll}>
+              {STYLES.map((st) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={st}
+                  className={st === style ? "on" : ""}
+                  src={cardUrl(st)}
+                  alt={`${STYLE_NAMES[st]} card summarising @${s.login}'s ${s.year}`}
+                  onClick={() => pickStyle(st)}
+                />
+              ))}
+            </div>
+            <div className="dots">
+              {STYLES.map((st) => (
+                <button key={st} aria-pressed={st === style} aria-label={`${STYLE_NAMES[st]} layout`} onClick={() => pickStyle(st)} />
+              ))}
+              <span>{STYLE_NAMES[style]}</span>
+            </div>
+            <div className="swatches">
+              {THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  className="swatch"
+                  style={{ background: t.bg }}
+                  aria-pressed={t.id === themeId}
+                  onClick={() => setThemeId(t.id)}
+                  title={t.name}
+                  aria-label={`${t.name} colours`}
+                >
+                  <i style={{ background: t.pop }} />
+                </button>
+              ))}
             </div>
             <div className="acts">
-              <a className="btn" href={imgUrl} download={`${s.login}-${s.year}.png`}>Save image</a>
-              <button className="btn" onClick={share}>{copied ? "Link copied" : "Share link"}</button>
-              <button className="btn plain" onClick={() => go(0)}>Play again</button>
-              <Link className="btn plain" href={`/vs?a=${s.login}`}>Compare</Link>
+              <button className="btn" onClick={share}>{copied ? "Link copied" : "Share"}</button>
+              <a className="btn plain" href={cardUrl(style)} download={`${s.login}-${s.year}.png`}>Save image</a>
+            </div>
+            <div className="after">
+              <button onClick={() => go(0)}>Play again</button>
+              <Link href={`/vs?a=${s.login}`}>Compare</Link>
+              <Link href="/">Make yours</Link>
             </div>
             {s.source === "public" && (
               <p className="note">Commits, pull requests and reviews aren&apos;t split out because this server has no GitHub token.</p>

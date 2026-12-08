@@ -21,7 +21,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const { year } = await params;
   const sp = await searchParams;
   if (!sp.u) return { title: `${year} on GitHub` };
-  const q = new URLSearchParams({ u: sp.u, year, theme: sp.theme ?? "0", style: sp.style ?? "graph" });
+  const q = new URLSearchParams({ u: sp.u, year, theme: sp.theme ?? "0", style: sp.style ?? "bento" });
   if (sp.mock) q.set("mock", "1");
   const title = `@${sp.u}'s ${year} on GitHub`;
   return {
