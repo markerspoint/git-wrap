@@ -339,18 +339,19 @@ function toLanguages(m: Map<string, { color: string; score: number }>): Language
     .map(([name, v]) => ({ name, color: v.color, share: Math.round((v.score / total) * 1000) / 10 }));
 }
 
-/** Things GitHub counts as languages that nobody would call "the language I wrote". */
-const NOT_CODE = new Set(["Jupyter Notebook", "Dockerfile", "Makefile", "Procfile", "Batchfile", "CMake", "Roff", "TeX"]);
-
 /**
- * Template and styling languages. Their files are bulky for the amount of work in them
- * (a Blade or HTML view is mostly markup), so byte counts overstate them. They count at half weight.
+ * Template and styling languages are left out of the language ranking. The ranking splits commits by
+ * what is in the whole repository, not by what each commit touched, so a repository holding a lot of
+ * Blade or HTML views would count every commit there as mostly Blade, even when the work was in TSX or PHP.
  */
-const MARKUP = new Set([
+const MARKUP = [
   "Blade", "HTML", "CSS", "SCSS", "Sass", "Less", "Stylus", "Twig", "EJS", "Handlebars", "Mustache",
   "Pug", "Haml", "Smarty", "Liquid", "Jinja", "HTML+ERB", "HTML+Razor", "Nunjucks",
-]);
-const weight = (name: string, bytes: number) => (MARKUP.has(name) ? bytes * 0.5 : bytes);
+];
+const weight = (_name: string, bytes: number) => bytes;
+
+/** Things GitHub counts as languages that nobody would call "the language I wrote". */
+const NOT_CODE = new Set(["Jupyter Notebook", "Dockerfile", "Makefile", "Procfile", "Batchfile", "CMake", "Roff", "TeX", ...MARKUP]);
 
 const LANG_COLORS: Record<string, string> = {
   TypeScript: "#3178c6", JavaScript: "#f1e05a", Python: "#3572A5", Go: "#00ADD8", Rust: "#dea584",
