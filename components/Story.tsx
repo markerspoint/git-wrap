@@ -533,20 +533,24 @@ function buildSlides(s: WrappedStats): Slide[] {
     out.push({
       // this slide takes the colour GitHub uses for your top language
       theme: makeTheme(16, "language", top.color, ink, ink === "#ffffff" ? LANG.JavaScript : "#14110f"),
-      tease: "What did you write in?",
+      tease: s.topLanguages.length > 1 ? "You speak many languages." : "You stuck to one language.",
       body: (
         <>
-          <p className="say soft">Most of your code was</p>
-          <h2 className="display" style={fit(top.name)}><Letters text={top.name} /></h2>
-          <div className="langs">
-            {s.topLanguages.map((l, n) => (
-              <div className="lang" key={l.name} style={k(n)}>
-                <span>{l.name}</span>
-                <span><Count to={l.share} delay={2700 + n * 130} suffix="%" decimals={1} /></span>
-                <div className="track"><i style={{ width: `${l.share}%` }} /></div>
-              </div>
-            ))}
+          <p className="say">{s.topLanguages.length > 1 ? `Your top ${s.topLanguages.length}:` : "Your language:"}</p>
+          <div className="first">
+            <b>1</b>
+            <span><Count to={top.share} delay={2500} suffix="%" /> of your code</span>
+            <h2 className="display" style={fit(top.name, 52)}><Letters text={top.name} /></h2>
           </div>
+          <ol className="ranks" start={2}>
+            {s.topLanguages.slice(1).map((l, n) => (
+              <li key={l.name} style={k(n)}>
+                <b>{n + 2}</b>
+                <span>{l.name}</span>
+                <i><Count to={l.share} delay={3000 + n * 130} suffix="%" /></i>
+              </li>
+            ))}
+          </ol>
           <p className="aside">{basis}</p>
         </>
       ),
