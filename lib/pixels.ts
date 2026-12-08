@@ -32,23 +32,22 @@ export function noise(i: number, salt = 0) {
   return x - Math.floor(x);
 }
 
-/** Lit cells use the two darkest levels: varied enough to look like real days, dark enough to read. */
-export const litLevel = (i: number, salt = 0) => (noise(i, salt) < 0.7 ? 4 : 3);
+/** Lit cells of drawn digits use the strongest level so numbers stay readable on any colour. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export const litLevel = (_i: number, _salt = 0) => 4;
 
 /**
- * The landing hero: a 53-week grid with the year written in it,
- * surrounded by a sparse scatter of quiet days.
+ * The landing hero: a 53-week grid with the year written in it.
+ * Lit cells carry the index of the digit they belong to (0–3), so each digit can get its own colour.
  */
-export function yearGrid(year: number): number[][] {
-  const glyph = textToColumns(String(year));
+export function yearGrid(year: number): (number | null)[][] {
+  const text = String(year);
+  const glyph = textToColumns(text);
   const start = Math.floor((53 - glyph.length) / 2);
   return Array.from({ length: 53 }, (_, c) =>
     Array.from({ length: 7 }, (_, r) => {
-      const i = c * 7 + r;
       const g = glyph[c - start];
-      if (g) return g[r] ? litLevel(i, 3) : 0;
-      const n = noise(i, 9);
-      return n < 0.08 ? 1 : 0;
+      return g && g[r] ? Math.floor((c - start) / 6) : null; // 5 columns per digit + 1 gap
     }),
   );
 }

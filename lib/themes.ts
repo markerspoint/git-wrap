@@ -3,24 +3,71 @@ export type Theme = {
   name: string;
   bg: string;
   ink: string;
+  /** the colour that pops against bg: lit cells, bars, cut-outs */
+  pop: string;
   muted: string;
   rule: string;
-  /** contribution scale, level 0 (no activity) → 4 (most) */
+  /** contribution scale, level 0 (no activity) → 4 (most), derived from bg/ink/pop */
   scale: [string, string, string, string, string];
 };
 
-// Based on GitHub's own contribution-graph colour schemes.
+const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const toHex = (c: number[]) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+export const mix = (a: string, b: string, t: number) => {
+  const [x, y] = [hex(a), hex(b)];
+  return toHex(x.map((v, i) => v + (y[i] - v) * t));
+};
+const lum = (h: string) => {
+  const [r, g, b] = hex(h).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** Dark or light ink, whichever reads better on bg. */
+export const inkFor = (bg: string) => (lum(bg) > 0.22 ? "#14110f" : "#ffffff");
+
+export function makeTheme(id: number, name: string, bg: string, ink: string, pop: string): Theme {
+  return {
+    id, name, bg, ink, pop,
+    muted: mix(bg, ink, 0.78),
+    rule: mix(bg, ink, 0.28),
+    scale: [mix(bg, ink, 0.14), mix(bg, pop, 0.45), mix(bg, pop, 0.68), mix(bg, pop, 0.86), pop],
+  };
+}
+
+// GitHub's language colours, each paired with a colour that clashes on purpose.
+export const LANG = {
+  TypeScript: "#3178c6",
+  JavaScript: "#f1e05a",
+  HTML: "#e34c26",
+  CSS: "#663399",
+  Ruby: "#701516",
+  Go: "#00add8",
+  Shell: "#89e051",
+  Cpp: "#f34b7d",
+};
+
+/** Share-image themes. */
 export const THEMES: Theme[] = [
-  { id: 0, name: "Green", bg: "#ffffff", ink: "#1f2328", muted: "#59636e", rule: "#d1d9e0",
-    scale: ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"] },
-  { id: 1, name: "Halloween", bg: "#ffffff", ink: "#1f2328", muted: "#59636e", rule: "#d1d9e0",
-    scale: ["#ebedf0", "#ffee4a", "#ffc501", "#fe9600", "#03001c"] },
-  { id: 2, name: "Blue", bg: "#ffffff", ink: "#1f2328", muted: "#59636e", rule: "#d1d9e0",
-    scale: ["#ebedf0", "#c0ddf9", "#73b3f3", "#3886e1", "#1b4f91"] },
-  { id: 3, name: "Violet", bg: "#ffffff", ink: "#1f2328", muted: "#59636e", rule: "#d1d9e0",
-    scale: ["#ebedf0", "#e2c5f7", "#c48ef0", "#9a4fd6", "#5f1f99"] },
-  { id: 4, name: "Dark", bg: "#0d1117", ink: "#e6edf3", muted: "#9198a1", rule: "#30363d",
-    scale: ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"] },
+  makeTheme(0, "TypeScript", LANG.TypeScript, "#ffffff", LANG.JavaScript),
+  makeTheme(1, "JavaScript", LANG.JavaScript, "#14110f", LANG.HTML),
+  makeTheme(2, "CSS", LANG.CSS, "#ffffff", LANG.Cpp),
+  makeTheme(3, "Shell", LANG.Shell, "#0f2408", "#0b3a6e"),
+  makeTheme(4, "Ruby", LANG.Ruby, "#ffd9cc", LANG.JavaScript),
+];
+
+/** One colour pair per story slide, in order. */
+export const SLIDE_THEMES: Theme[] = [
+  makeTheme(10, "intro", LANG.JavaScript, "#14110f", LANG.HTML),
+  makeTheme(11, "total", LANG.TypeScript, "#ffffff", LANG.JavaScript),
+  makeTheme(12, "days", LANG.Shell, "#0f2408", "#0b3a6e"),
+  makeTheme(13, "streak", LANG.HTML, "#1c0702", LANG.JavaScript),
+  makeTheme(14, "month", LANG.CSS, "#ffffff", LANG.Cpp),
+  makeTheme(15, "weekday", LANG.Cpp, "#1f0010", "#ffe14d"),
+  makeTheme(16, "language", LANG.TypeScript, "#ffffff", LANG.JavaScript), // replaced by the top language's colour
+  makeTheme(17, "stars", LANG.Ruby, "#ffd9cc", LANG.JavaScript),
+  makeTheme(18, "title", LANG.Go, "#001a22", LANG.HTML),
 ];
 
 export const STYLES = ["graph", "number", "summary"] as const;

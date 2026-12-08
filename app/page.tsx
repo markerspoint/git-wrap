@@ -2,6 +2,14 @@ import Link from "next/link";
 import { Mark } from "@/components/Cells";
 import UnwrapForm from "@/components/UnwrapForm";
 import { yearGrid } from "@/lib/pixels";
+import { LANG } from "@/lib/themes";
+
+const DIGITS: [string, string][] = [
+  ["JavaScript", LANG.JavaScript],
+  ["HTML", LANG.HTML],
+  ["TypeScript", LANG.TypeScript],
+  ["CSS", LANG.CSS],
+];
 
 export const revalidate = 3600;
 
@@ -23,17 +31,24 @@ export default function Home() {
       <main className="hero">
         <div className="cells" role="img" aria-label={`A contribution graph with ${year} drawn in it`}>
           {grid.flatMap((col, c) =>
-            col.map((l, r) => <i key={`${c}-${r}`} data-l={l} style={{ ["--c" as string]: c }} />),
+            col.map((d, r) => (
+              <i
+                key={`${c}-${r}`}
+                data-on={d === null ? undefined : ""}
+                style={{ ["--c" as string]: c, background: d === null ? undefined : DIGITS[d % 4][1] }}
+              />
+            )),
           )}
         </div>
-        <div className="graph-meta" aria-hidden>
+        <div className="graph-meta">
           <span>Jan – Dec {year}</span>
           <span className="legend">
-            Less
-            {[0, 1, 2, 3, 4].map((l) => (
-              <i key={l} style={{ background: `var(--l${l})` }} />
+            {DIGITS.map(([name, color]) => (
+              <span key={name}>
+                <i style={{ background: color }} />
+                {name}
+              </span>
             ))}
-            More
           </span>
         </div>
 

@@ -2,7 +2,7 @@
 
 A year of GitHub contributions, played back as a tappable story, for any username. Inspired by git-wrapped.com.
 
-The visual language comes from the contribution graph itself: big numbers are drawn in graph cells, colours are GitHub's own contribution scales, and the type is Mona Sans.
+Each slide is a flat, full-bleed colour pair taken from the colours GitHub uses for languages (TypeScript blue, JavaScript yellow, HTML orange, CSS purple…), with a colour wipe between slides. Big numbers are drawn in contribution-graph cells, the language slide takes the colour of your top language, and the type is Mona Sans.
 
 ## Features
 
@@ -15,7 +15,7 @@ The visual language comes from the contribution graph itself: big numbers are dr
   - Top languages
   - Stars earned + MVP repo
   - A one-line title for the year (e.g. "Streak keeper", "Weekend builder"), backed by the stat that earned it
-- **Save image**: three layouts (Graph, Big number, Summary) × five colour schemes based on GitHub's (Green, Halloween, Blue, Violet, Dark). Rendered as a 1200×630 PNG at `/og`, so links unfurl nicely on X, Slack, Discord, etc.
+- **Save image**: three layouts (Graph, Big number, Summary) × five language-colour themes (TypeScript, JavaScript, CSS, Shell, Ruby). Rendered as a 1200×630 PNG at `/og`, so links unfurl nicely on X, Slack, Discord, etc.
 - **Compare** (`/vs?a=<user>&b=<user>`): compare two devs' contributions, commits, streaks, active days, PRs, stars and followers.
 - **Demo mode**: add `&mock=1` to any URL for generated data (no API calls).
 - **Past years**: `/2025?u=<username>` works for any year from 2008 on.
