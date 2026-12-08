@@ -1,69 +1,58 @@
 import Link from "next/link";
+import { Mark } from "@/components/Cells";
+import UnwrapForm from "@/components/UnwrapForm";
+import { yearGrid } from "@/lib/pixels";
 
 export const revalidate = 3600;
-import UnwrapForm from "@/components/UnwrapForm";
-
-const LEVELS = ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"];
 
 export default function Home() {
   const year = new Date().getFullYear();
-  // decorative, deterministic contribution grid
-  const cells = Array.from({ length: 7 * 30 }, (_, i) => {
-    const v = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
-    return LEVELS[v < 0.3 ? 0 : v < 0.55 ? 1 : v < 0.75 ? 2 : v < 0.9 ? 3 : 4];
-  });
+  const grid = yearGrid(year);
 
   return (
-    <main className="landing">
-      <div className="grid-bg" />
-      <nav className="nav">
-        <Link href="/" className="logo">
-          <span className="logo-mark" /> git wrapped
+    <div className="wrap">
+      <header className="top">
+        <Link href="/" className="brand">
+          <Mark /> git wrapped
         </Link>
-        <div className="nav-links">
-          <Link href="/vs">Head to head</Link>
-          <Link href={`/${year}?u=octocat&mock=1`}>Demo</Link>
-        </div>
-      </nav>
+        <nav>
+          <Link href="/vs">Compare</Link>
+        </nav>
+      </header>
 
-      <section className="hero">
-        <span className="pill">GitHub Wrapped {year} · free · no sign-up</span>
-        <h1>
-          Your year in code,
-          <br />
-          <em>unwrapped.</em>
-        </h1>
-        <p>Drop a GitHub username. We&apos;ll replay your {year} as a story — commits, streaks, languages, stars — and hand you a card worth sharing.</p>
-        <UnwrapForm year={year} />
-        <div className="sub-links">
-          <Link href={`/${year}?u=octocat&mock=1`}>▶ Watch a demo</Link>
-          <Link href={`/${year - 1}`}>Missed {year - 1}?</Link>
-          <Link href="/vs">⚔ Compare two devs</Link>
+      <main className="hero">
+        <div className="cells" role="img" aria-label={`A contribution graph with ${year} drawn in it`}>
+          {grid.flatMap((col, c) =>
+            col.map((l, r) => <i key={`${c}-${r}`} data-l={l} style={{ ["--c" as string]: c }} />),
+          )}
         </div>
-        <div className="mini-cal" aria-hidden>
-          {cells.map((c, i) => (
-            <i key={i} style={{ background: c }} />
-          ))}
+        <div className="graph-meta" aria-hidden>
+          <span>Jan – Dec {year}</span>
+          <span className="legend">
+            Less
+            {[0, 1, 2, 3, 4].map((l) => (
+              <i key={l} style={{ background: `var(--l${l})` }} />
+            ))}
+            More
+          </span>
         </div>
-      </section>
 
-      <section className="features">
-        {[
-          ["Contributions", "Commits, PRs, issues & reviews"],
-          ["Longest streak", "Your best unbroken run"],
-          ["Best month", "When you were on fire"],
-          ["Top languages", "What you actually wrote"],
-          ["Stars", "Love from the internet"],
-          ["Share card", "3 styles × 5 colours"],
-        ].map(([t, d]) => (
-          <div className="feature" key={t}>
-            <b>{t}</b>
-            <span>{d}</span>
+        <div className="intro">
+          <h1 className="display">Your {year} on GitHub</h1>
+          <p>
+            Enter a username to play back the year: how much you contributed, your longest streak, your busiest
+            month and the languages you used. At the end you can save it as an image.
+          </p>
+          <UnwrapForm year={year} />
+          <div className="more">
+            <Link href={`/${year}?u=octocat&mock=1`}>Try it with sample data</Link>
+            <Link href={`/${year - 1}`}>See {year - 1} instead</Link>
+            <Link href="/vs">Compare two accounts</Link>
           </div>
-        ))}
-      </section>
+        </div>
+      </main>
 
-      <footer className="footer">Not affiliated with GitHub. Public data only.</footer>
-    </main>
+      <footer className="foot">Uses public GitHub data. Not made by or affiliated with GitHub.</footer>
+    </div>
   );
 }

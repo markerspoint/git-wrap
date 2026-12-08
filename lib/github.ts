@@ -12,7 +12,7 @@ export class WrappedError extends Error {
 export const isValidLogin = (u: string) => /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(u);
 
 export async function getWrapped(login: string, year: number, mock = false): Promise<WrappedStats> {
-  if (!isValidLogin(login)) throw new WrappedError("That doesn't look like a GitHub username.", 400);
+  if (!isValidLogin(login)) throw new WrappedError("GitHub usernames use letters, numbers and single hyphens.", 400);
   if (mock) return mockStats(login, year);
   const token = process.env.GITHUB_TOKEN;
   return token ? fromGraphQL(login, year, token) : fromPublic(login, year);
@@ -62,10 +62,10 @@ async function fromGraphQL(login: string, year: number, token: string): Promise<
     }),
     next: { revalidate: REVALIDATE },
   });
-  if (!res.ok) throw new WrappedError(`GitHub API error (${res.status}).`, 502);
+  if (!res.ok) throw new WrappedError(`GitHub returned an error (${res.status}). Try again in a minute.`, 502);
   const json = await res.json();
   const u = json?.data?.user;
-  if (!u) throw new WrappedError(`No GitHub user called "${login}".`, 404);
+  if (!u) throw new WrappedError(`There is no GitHub account called @${login}. Check the spelling.`, 404);
 
   const cc = u.contributionsCollection;
   const days: Day[] = cc.contributionCalendar.weeks
@@ -121,8 +121,8 @@ async function fromGraphQL(login: string, year: number, token: string): Promise<
 
 async function fromPublic(login: string, year: number): Promise<WrappedStats> {
   const userRes = await fetch(`https://api.github.com/users/${login}`, { headers: UA, next: { revalidate: REVALIDATE } });
-  if (userRes.status === 404) throw new WrappedError(`No GitHub user called "${login}".`, 404);
-  if (!userRes.ok) throw new WrappedError("GitHub rate limit hit — add a GITHUB_TOKEN to the server.", 503);
+  if (userRes.status === 404) throw new WrappedError(`There is no GitHub account called @${login}. Check the spelling.`, 404);
+  if (!userRes.ok) throw new WrappedError("GitHub is limiting requests right now. Try again in an hour, or add a GITHUB_TOKEN to the server.", 503);
   const user = await userRes.json();
 
   const [calRes, reposRes] = await Promise.all([
@@ -288,15 +288,16 @@ function persona(s: WrappedStats): { title: string; blurb: string } {
   const total = s.weekdays.reduce((a, b) => a + b, 0) || 1;
   const weekendShare = (s.weekdays[0] + s.weekdays[6]) / total;
   const elapsed = s.days.length || 1;
-  if (s.totalContributions === 0) return { title: "The Lurker", blurb: "Quiet year. The best code is sometimes no code." };
-  if (s.longestStreak >= 60) return { title: "The Streak Machine", blurb: `${s.longestStreak} days without breaking the chain. Relentless.` };
-  if (weekendShare > 0.35) return { title: "The Weekend Warrior", blurb: "Saturdays are for side projects, apparently." };
-  if (s.reviews > s.commits * 0.4 && s.reviews > 20) return { title: "The Gatekeeper", blurb: "You read more code than most people write." };
-  if (s.activeDays / elapsed > 0.7) return { title: "The Metronome", blurb: "Steady, consistent, always shipping." };
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
+  if (s.totalContributions === 0) return { title: "Quiet year", blurb: `No public contributions in ${s.year}.` };
+  if (s.longestStreak >= 60) return { title: "Streak keeper", blurb: `You contributed ${s.longestStreak} days in a row.` };
+  if (weekendShare > 0.35) return { title: "Weekend builder", blurb: `${pct(weekendShare)} of your contributions landed on a Saturday or Sunday.` };
+  if (s.reviews > s.commits * 0.4 && s.reviews > 20) return { title: "Reviewer", blurb: `You reviewed ${s.reviews} pull requests — almost as much reading as writing.` };
+  if (s.activeDays / elapsed > 0.7) return { title: "Steady shipper", blurb: `You were active on ${pct(s.activeDays / elapsed)} of days this year.` };
   const peak = Math.max(...s.months) / (s.totalContributions / 12 || 1);
-  if (peak > 2.5) return { title: "The Sprinter", blurb: "Long quiet stretches, then absolute bursts of output." };
-  if (s.topLanguages.length >= 4) return { title: "The Polyglot", blurb: "Why pick one language when you can pick them all?" };
-  return { title: "The Builder", blurb: "Shipping a little every week. That's how it's done." };
+  if (peak > 2.5) return { title: "Sprinter", blurb: `Your busiest month was ${peak.toFixed(1)}× your average.` };
+  if (s.topLanguages.length >= 4) return { title: "Polyglot", blurb: `You wrote in ${s.topLanguages.length} languages this year.` };
+  return { title: "Builder", blurb: `You contributed on ${s.activeDays} days this year.` };
 }
 
 function toLanguages(m: Map<string, { color: string; score: number }>): Language[] {

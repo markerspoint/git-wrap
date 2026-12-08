@@ -20,10 +20,10 @@ function parseYear(y: string) {
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { year } = await params;
   const sp = await searchParams;
-  if (!sp.u) return { title: `Git Wrapped ${year}` };
-  const q = new URLSearchParams({ u: sp.u, year, theme: sp.theme ?? "0", style: sp.style ?? "bento" });
+  if (!sp.u) return { title: `${year} on GitHub` };
+  const q = new URLSearchParams({ u: sp.u, year, theme: sp.theme ?? "0", style: sp.style ?? "graph" });
   if (sp.mock) q.set("mock", "1");
-  const title = `@${sp.u}'s ${year} on GitHub — Git Wrapped`;
+  const title = `@${sp.u}'s ${year} on GitHub`;
   return {
     title,
     openGraph: { title, images: [`/og?${q}`] },
@@ -40,10 +40,10 @@ export default async function YearPage({ params, searchParams }: Props) {
   if (!sp.u) {
     return (
       <main className="center">
-        <span className="pill">GitHub Wrapped {year}</span>
-        <h1 style={{ fontSize: 48, letterSpacing: "-0.05em", margin: 0 }}>Unwrap {year}</h1>
+        <h1 className="display">Your {year} on GitHub</h1>
+        <p>Enter a username to play back {year}.</p>
         <UnwrapForm year={year} />
-        <Link href="/" className="p" style={{ color: "var(--muted)" }}>← back home</Link>
+        <Link href="/">Back to {new Date().getFullYear()}</Link>
       </main>
     );
   }
@@ -52,15 +52,13 @@ export default async function YearPage({ params, searchParams }: Props) {
     const stats = await getWrapped(sp.u, year, sp.mock === "1");
     return <Story stats={stats} initialTheme={getTheme(sp.theme).id} initialStyle={getStyle(sp.style)} mock={sp.mock === "1"} />;
   } catch (e) {
-    const msg = e instanceof WrappedError ? e.message : "Something went wrong talking to GitHub.";
+    const msg = e instanceof WrappedError ? e.message : "Couldn't reach GitHub. Try again in a minute.";
     return (
       <main className="center">
-        <h1 style={{ margin: 0, letterSpacing: "-0.04em" }}>Couldn&apos;t unwrap that 😕</h1>
-        <p style={{ color: "var(--muted)", margin: 0 }}>{msg}</p>
+        <h1 className="display">Couldn&apos;t load @{sp.u}</h1>
+        <p>{msg}</p>
         <UnwrapForm year={year} />
-        <Link href={`/${year}?u=${encodeURIComponent(sp.u)}&mock=1`} style={{ color: "var(--muted)", fontSize: 14 }}>
-          Try the demo version instead →
-        </Link>
+        <Link href={`/${year}?u=${encodeURIComponent(sp.u)}&mock=1`}>See this account with sample data</Link>
       </main>
     );
   }

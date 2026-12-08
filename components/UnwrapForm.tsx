@@ -12,8 +12,12 @@ export default function UnwrapForm({ year }: { year: number }) {
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const login = u.trim().replace(/^@/, "").replace(/^https?:\/\/github\.com\//, "").split("/")[0];
+    if (!login) {
+      setErr("Enter a GitHub username.");
+      return;
+    }
     if (!/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(login)) {
-      setErr("Enter a valid GitHub username.");
+      setErr("GitHub usernames use letters, numbers and single hyphens, up to 39 characters.");
       return;
     }
     setErr("");
@@ -22,24 +26,25 @@ export default function UnwrapForm({ year }: { year: number }) {
   }
 
   return (
-    <>
-      <form className="form" onSubmit={submit}>
-        <span className="at">@</span>
+    <form onSubmit={submit} noValidate>
+      <div className="field">
+        <label htmlFor="u">@</label>
         <input
+          id="u"
           value={u}
           onChange={(e) => setU(e.target.value)}
-          placeholder="your-github-username"
-          aria-label="GitHub username"
+          placeholder="GitHub username"
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          autoFocus
+          aria-invalid={!!err}
+          aria-describedby={err ? "u-err" : undefined}
         />
         <button className="btn" disabled={busy}>
-          {busy ? "Unwrapping…" : `Unwrap ${year}`}
+          {busy ? "Loading…" : `See ${year}`}
         </button>
-      </form>
-      {err && <div className="err">{err}</div>}
-    </>
+      </div>
+      {err && <p className="err" id="u-err">{err}</p>}
+    </form>
   );
 }

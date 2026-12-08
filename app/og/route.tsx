@@ -1,61 +1,97 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { ImageResponse } from "next/og";
 import { getWrapped, WrappedError } from "@/lib/github";
-import { fmt, getStyle, getTheme, MONTHS_LONG, type Theme } from "@/lib/themes";
+import { litLevel, textToColumns } from "@/lib/pixels";
+import { fmt, getStyle, getTheme, MONTHS_LONG, plural, type Theme } from "@/lib/themes";
 import type { WrappedStats } from "@/lib/types";
 
 export const runtime = "nodejs";
 
 const W = 1200;
 const H = 630;
+const FONT_DIR = path.join(process.cwd(), "node_modules/@fontsource/mona-sans/files");
+
+let fonts: Promise<{ name: string; data: Buffer; weight: 400 | 600 | 800; style: "normal" }[]> | null = null;
+function loadFonts() {
+  fonts ??= Promise.all(
+    ([400, 600, 800] as const).map(async (weight) => ({
+      name: "Mona Sans",
+      data: await readFile(path.join(FONT_DIR, `mona-sans-latin-${weight}-normal.woff`)),
+      weight,
+      style: "normal" as const,
+    })),
+  );
+  return fonts;
+}
 
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
-  const u = sp.get("u") ?? "";
   const year = Number(sp.get("year")) || new Date().getFullYear();
-  const theme = getTheme(sp.get("theme"));
+  const t = getTheme(sp.get("theme"));
   const style = getStyle(sp.get("style"));
+  const opts = { width: W, height: H, fonts: await loadFonts() };
 
   let s: WrappedStats;
   try {
-    s = await getWrapped(u, year, sp.get("mock") === "1");
+    s = await getWrapped(sp.get("u") ?? "", year, sp.get("mock") === "1");
   } catch (e) {
-    const msg = e instanceof WrappedError ? e.message : "Couldn't load stats";
-    return new ImageResponse(
-      (
-        <div style={{ width: W, height: H, display: "flex", alignItems: "center", justifyContent: "center", background: theme.bg, color: theme.text, fontSize: 40 }}>
-          {msg}
-        </div>
-      ),
-      { width: W, height: H },
-    );
+    const msg = e instanceof WrappedError ? e.message : "Couldn't reach GitHub.";
+    return new ImageResponse(<div style={{ ...frame(t), alignItems: "center", justifyContent: "center", fontSize: 36 }}>{msg}</div>, opts);
   }
 
-  const body = style === "poster" ? <Poster s={s} t={theme} /> : style === "headline" ? <Headline s={s} t={theme} /> : <Bento s={s} t={theme} />;
-
-  return new ImageResponse(body, {
-    width: W,
-    height: H,
-    headers: { "Cache-Control": "public, max-age=3600, s-maxage=3600" },
-  });
+  const body = style === "number" ? <BigNumber s={s} t={t} /> : style === "summary" ? <Summary s={s} t={t} /> : <Graph s={s} t={t} />;
+  return new ImageResponse(body, { ...opts, headers: { "Cache-Control": "public, max-age=3600, s-maxage=3600" } });
 }
 
-/* ---------- shared bits ---------- */
+/* ---------- pieces ---------- */
 
 const frame = (t: Theme): React.CSSProperties => ({
   width: W,
   height: H,
   display: "flex",
-  background: `radial-gradient(circle at 15% 0%, ${t.bg2}, ${t.bg} 70%)`,
-  color: t.text,
-  fontFamily: "sans-serif",
+  background: t.bg,
+  color: t.ink,
+  fontFamily: "Mona Sans",
 });
 
-function Heat({ s, t, cell = 12, gap = 3 }: { s: WrappedStats; t: Theme; cell?: number; gap?: number }) {
+function Header({ s, t }: { s: WrappedStats; t: Theme }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={s.avatarUrl} width={56} height={56} style={{ borderRadius: 28, background: t.scale[0] }} alt="" />
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <div style={{ fontSize: 26, fontWeight: 600 }}>{s.name}</div>
+        <div style={{ fontSize: 20, color: t.muted }}>{`@${s.login}`}</div>
+      </div>
+    </div>
+  );
+}
+
+function Footer({ t }: { t: Theme }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 20, color: t.muted }}>
+      <div style={{ display: "flex", flexWrap: "wrap", width: 18, gap: 2 }}>
+        {[4, 1, 2, 3].map((l) => (
+          <div key={l} style={{ width: 8, height: 8, borderRadius: 1, background: t.scale[l] }} />
+        ))}
+      </div>
+      {"git wrapped"}
+    </div>
+  );
+}
+
+/** Contribution graph for the year. */
+function Heat({ s, t, cell, gap }: { s: WrappedStats; t: Theme; cell: number; gap: number }) {
   const offset = new Date(Date.UTC(s.year, 0, 1)).getUTCDay();
-  const cells: (number | null)[] = [...Array(offset).fill(null), ...s.days.map((d) => d.count)];
-  const max = Math.max(1, ...s.days.map((d) => d.count));
+  const counts = s.days.map((d) => d.count);
+  const nz = counts.filter(Boolean).sort((a, b) => a - b);
+  const q = (p: number) => nz[Math.floor(p * (nz.length - 1))] ?? 1;
+  const lv = (c: number) => (c === 0 ? 0 : c <= q(0.25) ? 1 : c <= q(0.5) ? 2 : c <= q(0.75) ? 3 : 4);
+  const cells: (number | null)[] = [...Array(offset).fill(null), ...counts];
+  while (cells.length < 53 * 7) cells.push(-1); // rest of the year, not happened yet
   const weeks: (number | null)[][] = [];
-  for (let k = 0; k < cells.length; k += 7) weeks.push(cells.slice(k, k + 7));
+  for (let k = 0; k < 53 * 7; k += 7) weeks.push(cells.slice(k, k + 7));
   return (
     <div style={{ display: "flex", gap }}>
       {weeks.map((w, wi) => (
@@ -67,7 +103,8 @@ function Heat({ s, t, cell = 12, gap = 3 }: { s: WrappedStats; t: Theme; cell?: 
                 width: cell,
                 height: cell,
                 borderRadius: 2,
-                background: c === null ? "transparent" : c === 0 ? hexA(t.text, 0.08) : hexA(t.accent, 0.25 + 0.75 * Math.sqrt(c / max)),
+                background: c === null ? "transparent" : c === -1 ? t.scale[0] : t.scale[lv(c)],
+                opacity: c === -1 ? 0.45 : 1,
               }}
             />
           ))}
@@ -77,114 +114,100 @@ function Heat({ s, t, cell = 12, gap = 3 }: { s: WrappedStats; t: Theme; cell?: 
   );
 }
 
-function hexA(hex: string, a: number) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a.toFixed(2)})`;
-}
-
-function Brand({ t }: { t: Theme }) {
+/** A number drawn in contribution cells. */
+function Pixels({ value, t, cell, gap }: { value: string; t: Theme; cell: number; gap: number }) {
+  const cols = textToColumns(value);
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 22, fontWeight: 700, color: t.muted }}>
-      <div style={{ width: 20, height: 20, borderRadius: 5, background: t.accent }} />
-      {"git wrapped"}
-    </div>
-  );
-}
-
-function Tile({ t, label, value, flex = 1, big = false }: { t: Theme; label: string; value: string; flex?: number; big?: boolean }) {
-  return (
-    <div style={{ flex, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 24, borderRadius: 24, background: hexA(t.text, 0.07) }}>
-      <div style={{ display: "flex", fontSize: 20, color: t.muted }}>{label}</div>
-      <div style={{ display: "flex", fontSize: big ? 64 : 46, fontWeight: 800, letterSpacing: -2, color: big ? t.accent : t.text }}>{value}</div>
-    </div>
-  );
-}
-
-/* ---------- styles ---------- */
-
-function Bento({ s, t }: { s: WrappedStats; t: Theme }) {
-  const lang = s.topLanguages[0];
-  return (
-    <div style={{ ...frame(t), padding: 36, gap: 16 }}>
-      <div style={{ flex: 1.15, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 32, borderRadius: 28, background: hexA(t.text, 0.07) }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={s.avatarUrl} width={84} height={84} style={{ borderRadius: 22, border: `3px solid ${t.accent}` }} alt="" />
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <div style={{ fontSize: 34, fontWeight: 800 }}>{`@${s.login}`}</div>
-            <div style={{ fontSize: 22, color: t.muted }}>{`GitHub Wrapped ${s.year}`}</div>
-          </div>
+    <div style={{ display: "flex", gap }}>
+      {cols.map((col, c) => (
+        <div key={c} style={{ display: "flex", flexDirection: "column", gap }}>
+          {col.map((on, r) => (
+            <div key={r} style={{ width: cell, height: cell, borderRadius: 3, background: on ? t.scale[litLevel(c * 7 + r)] : t.scale[0] }} />
+          ))}
         </div>
+      ))}
+    </div>
+  );
+}
+
+/* ---------- layouts ---------- */
+
+function Graph({ s, t }: { s: WrappedStats; t: Theme }) {
+  const stats: [string, string][] = [
+    [fmt(s.totalContributions), "contributions"],
+    [String(s.longestStreak), "day streak"],
+    [fmt(s.activeDays), "active days"],
+    [s.bestMonth ? MONTHS_LONG[s.bestMonth.month] : "None", "busiest month"],
+  ];
+  return (
+    <div style={{ ...frame(t), flexDirection: "column", justifyContent: "space-between", padding: "52px 60px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <Header s={s} t={t} />
+        <div style={{ fontSize: 64, fontWeight: 800, letterSpacing: -1 }}>{String(s.year)}</div>
+      </div>
+      <Heat s={s} t={t} cell={17} gap={4} />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
+        <div style={{ display: "flex", gap: 52 }}>
+          {stats.map(([v, l]) => (
+            <div key={l} style={{ display: "flex", flexDirection: "column" }}>
+              <div style={{ fontSize: 40, fontWeight: 800 }}>{v}</div>
+              <div style={{ fontSize: 20, color: t.muted }}>{l}</div>
+            </div>
+          ))}
+        </div>
+        <Footer t={t} />
+      </div>
+    </div>
+  );
+}
+
+function BigNumber({ s, t }: { s: WrappedStats; t: Theme }) {
+  const v = fmt(s.totalContributions);
+  const cols = textToColumns(v).length;
+  const cell = Math.min(40, Math.floor((W - 120 - (cols - 1) * 6) / cols));
+  return (
+    <div style={{ ...frame(t), flexDirection: "column", justifyContent: "space-between", padding: "52px 60px" }}>
+      <Header s={s} t={t} />
+      <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+        <Pixels value={v} t={t} cell={cell} gap={6} />
+        <div style={{ fontSize: 40, fontWeight: 600 }}>{`contributions on GitHub in ${s.year}`}</div>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ fontSize: 22, color: t.muted }}>
+          {`Longest streak ${plural(s.longestStreak, "day")}. Active on ${plural(s.activeDays, "day")}.`}
+        </div>
+        <Footer t={t} />
+      </div>
+    </div>
+  );
+}
+
+function Summary({ s, t }: { s: WrappedStats; t: Theme }) {
+  const rows: [string, string][] = [
+    ["Contributions", fmt(s.totalContributions)],
+    ["Longest streak", plural(s.longestStreak, "day")],
+    ["Busiest month", s.bestMonth ? MONTHS_LONG[s.bestMonth.month] : "None"],
+    ["Main language", s.topLanguages[0]?.name ?? "None"],
+    ["Stars", fmt(s.stars)],
+  ];
+  return (
+    <div style={{ ...frame(t), padding: "52px 60px", gap: 64 }}>
+      <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 440 }}>
+        <Header s={s} t={t} />
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 132, fontWeight: 900, letterSpacing: -6, color: t.accent, lineHeight: 1 }}>{fmt(s.totalContributions)}</div>
-          <div style={{ fontSize: 30, color: t.text }}>contributions</div>
+          <div style={{ fontSize: 120, fontWeight: 800, letterSpacing: -3, lineHeight: 1 }}>{String(s.year)}</div>
+          <div style={{ fontSize: 34, fontWeight: 600, marginTop: 12 }}>{s.persona.title}</div>
+          <div style={{ fontSize: 22, color: t.muted, marginTop: 8, lineHeight: 1.35 }}>{s.persona.blurb}</div>
         </div>
-        <Heat s={s} t={t} cell={7} gap={2} />
+        <Footer t={t} />
       </div>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 16 }}>
-        <div style={{ flex: 1, display: "flex", gap: 16 }}>
-          <Tile t={t} label="Day streak" value={String(s.longestStreak)} big />
-          <Tile t={t} label="Active days" value={fmt(s.activeDays)} />
-        </div>
-        <div style={{ flex: 1, display: "flex", gap: 16 }}>
-          <Tile t={t} label="Best month" value={s.bestMonth ? MONTHS_LONG[s.bestMonth.month].slice(0, 3) : "—"} />
-          <Tile t={t} label="Stars earned" value={fmt(s.stars)} />
-        </div>
-        <div style={{ flex: 0.8, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: 24, borderRadius: 24, background: hexA(t.text, 0.07) }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 20, color: t.muted }}>
-            <span>{lang ? `Top language · ${lang.name}` : "Languages"}</span>
-            <span>{s.persona.title}</span>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center" }}>
+        {rows.map(([k, v], n) => (
+          <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "20px 0", borderBottom: `1px solid ${t.rule}`, borderTop: n === 0 ? `1px solid ${t.rule}` : "none", fontSize: 28 }}>
+            <span style={{ color: t.muted }}>{k}</span>
+            <span style={{ fontWeight: 600 }}>{v}</span>
           </div>
-          <div style={{ display: "flex", height: 18, borderRadius: 9, overflow: "hidden", background: hexA(t.text, 0.1) }}>
-            {s.topLanguages.map((l) => (
-              <div key={l.name} style={{ width: `${l.share}%`, background: l.color }} />
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Poster({ s, t }: { s: WrappedStats; t: Theme }) {
-  return (
-    <div style={{ ...frame(t), flexDirection: "column", justifyContent: "space-between", padding: 56 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <Brand t={t} />
-        <div style={{ display: "flex", fontSize: 26, color: t.muted }}>{`@${s.login}`}</div>
-      </div>
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 28 }}>
-        <div style={{ fontSize: 230, fontWeight: 900, letterSpacing: -12, lineHeight: 0.85, color: t.accent }}>{String(s.year)}</div>
-        <div style={{ display: "flex", flexDirection: "column", fontSize: 34, lineHeight: 1.25, paddingBottom: 10 }}>
-          <span>{`${fmt(s.totalContributions)} contributions`}</span>
-          <span style={{ color: t.muted }}>{`${s.longestStreak}-day streak · ${fmt(s.stars)} stars`}</span>
-          <span style={{ color: t.muted }}>{s.topLanguages[0] ? `mostly ${s.topLanguages[0].name}` : s.persona.title}</span>
-        </div>
-      </div>
-      <Heat s={s} t={t} cell={16} gap={4} />
-    </div>
-  );
-}
-
-function Headline({ s, t }: { s: WrappedStats; t: Theme }) {
-  return (
-    <div style={{ ...frame(t), flexDirection: "column", justifyContent: "space-between", padding: 64 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={s.avatarUrl} width={64} height={64} style={{ borderRadius: 32 }} alt="" />
-        <div style={{ display: "flex", fontSize: 28, color: t.muted }}>{`${s.name} · GitHub Wrapped ${s.year}`}</div>
-      </div>
-      <div style={{ display: "flex", flexWrap: "wrap", fontSize: 76, fontWeight: 850, letterSpacing: -3, lineHeight: 1.05 }}>
-        <span style={{ color: t.accent, marginRight: 22 }}>{`${s.persona.title}.`}</span>
-        <span>{`${fmt(s.totalContributions)} contributions, ${s.longestStreak} days straight.`}</span>
-      </div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div style={{ display: "flex", gap: 40, fontSize: 26, color: t.muted }}>
-          <span>{`${fmt(s.activeDays)} active days`}</span>
-          <span>{`${fmt(s.stars)} stars`}</span>
-          <span>{s.bestMonth ? `peak: ${MONTHS_LONG[s.bestMonth.month]}` : ""}</span>
-        </div>
-        <Brand t={t} />
+        ))}
       </div>
     </div>
   );
