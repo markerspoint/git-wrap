@@ -38,8 +38,11 @@ query($login: String!, $from: DateTime!, $to: DateTime!) {
         totalContributions
         weeks { contributionDays { date contributionCount } }
       }
-      commitContributionsByRepository(maxRepositories: 25) {
-        repository { nameWithOwner stargazerCount primaryLanguage { name color } }
+      commitContributionsByRepository(maxRepositories: 100) {
+        repository {
+          nameWithOwner stargazerCount
+          languages(first: 10, orderBy: { field: SIZE, direction: DESC }) { totalSize edges { size node { name color } } }
+        }
         contributions { totalCount }
       }
     }
@@ -72,19 +75,25 @@ async function fromGraphQL(login: string, year: number, token: string): Promise<
     .flatMap((w: any) => w.contributionDays)
     .map((d: any) => ({ date: d.date, count: d.contributionCount }));
 
-  // Languages: weight each repo's primary language by commits made there this year.
+  // Languages: split your commits in each repository across that repository's languages,
+  // in proportion to how much of its code is in each. 100 commits to a repo that is
+  // 70% TypeScript and 30% CSS count as 70 TypeScript and 30 CSS.
   const langScore = new Map<string, { color: string; score: number }>();
   const byRepo = cc.commitContributionsByRepository as any[];
   for (const r of byRepo) {
-    const l = r.repository.primaryLanguage;
-    if (!l) continue;
-    const cur = langScore.get(l.name) ?? { color: l.color ?? "#888", score: 0 };
-    cur.score += r.contributions.totalCount;
-    langScore.set(l.name, cur);
+    const langs = r.repository.languages;
+    if (!langs?.totalSize) continue;
+    for (const e of langs.edges) {
+      if (NOT_CODE.has(e.node.name)) continue;
+      const cur = langScore.get(e.node.name) ?? { color: e.node.color ?? "#888888", score: 0 };
+      cur.score += r.contributions.totalCount * (e.size / langs.totalSize);
+      langScore.set(e.node.name, cur);
+    }
   }
   if (langScore.size === 0) {
     for (const repo of u.repositories.nodes) {
       for (const e of repo.languages.edges) {
+        if (NOT_CODE.has(e.node.name)) continue;
         const cur = langScore.get(e.node.name) ?? { color: e.node.color ?? "#888", score: 0 };
         cur.score += e.size;
         langScore.set(e.node.name, cur);
@@ -139,13 +148,35 @@ async function fromPublic(login: string, year: number): Promise<WrappedStats> {
   const repos: any[] = reposRes.ok ? await reposRes.json() : [];
   const own = repos.filter((r) => !r.fork);
 
+  // Languages: bytes of code in the repositories pushed to this year (up to 8, to stay inside the rate limit).
   const langScore = new Map<string, { color: string; score: number }>();
-  for (const r of own) {
-    if (!r.language) continue;
-    const pushedThisYear = String(r.pushed_at ?? "").startsWith(String(year));
-    const cur = langScore.get(r.language) ?? { color: LANG_COLORS[r.language] ?? "#8b949e", score: 0 };
-    cur.score += pushedThisYear ? 3 : 1;
-    langScore.set(r.language, cur);
+  const pushed = own.filter((r) => String(r.pushed_at ?? "").startsWith(String(year))).slice(0, 8);
+  const perRepo = await Promise.all(
+    pushed.map(async (r) => {
+      try {
+        const res = await fetch(`https://api.github.com/repos/${r.full_name}/languages`, { headers: UA, next: { revalidate: REVALIDATE } });
+        return res.ok ? ((await res.json()) as Record<string, number>) : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  for (const langs of perRepo) {
+    if (!langs) continue;
+    for (const [name, bytes] of Object.entries(langs)) {
+      if (NOT_CODE.has(name)) continue;
+      const cur = langScore.get(name) ?? { color: LANG_COLORS[name] ?? "#8b949e", score: 0 };
+      cur.score += bytes;
+      langScore.set(name, cur);
+    }
+  }
+  if (langScore.size === 0) {
+    for (const r of own) {
+      if (!r.language) continue;
+      const cur = langScore.get(r.language) ?? { color: LANG_COLORS[r.language] ?? "#8b949e", score: 0 };
+      cur.score += 1;
+      langScore.set(r.language, cur);
+    }
   }
   const recent = own
     .filter((r) => String(r.pushed_at ?? "").startsWith(String(year)))
@@ -307,6 +338,9 @@ function toLanguages(m: Map<string, { color: string; score: number }>): Language
     .slice(0, 5)
     .map(([name, v]) => ({ name, color: v.color, share: Math.round((v.score / total) * 1000) / 10 }));
 }
+
+/** Things GitHub counts as languages that nobody would call "the language I wrote". */
+const NOT_CODE = new Set(["Jupyter Notebook", "Dockerfile", "Makefile", "Procfile", "Batchfile", "CMake", "Roff", "TeX"]);
 
 const LANG_COLORS: Record<string, string> = {
   TypeScript: "#3178c6", JavaScript: "#f1e05a", Python: "#3572A5", Go: "#00ADD8", Rust: "#dea584",

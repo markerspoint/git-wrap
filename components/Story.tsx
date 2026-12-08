@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PixelNumber } from "@/components/Cells";
 import type { WrappedStats } from "@/lib/types";
+import { Music } from "@/lib/music";
 import { noise } from "@/lib/pixels";
 import {
   fmt, inkFor, LANG, makeTheme, MONTHS, MONTHS_LONG, plural, SLIDE_THEMES, STYLE_NAMES, STYLES, THEMES, WEEKDAYS,
   type CardStyle, type Theme,
 } from "@/lib/themes";
 
-type Slide = { theme: Theme; cut?: "br" | "bl"; body: React.ReactNode };
+type Slide = { theme: Theme; cut?: "br" | "bl"; tease?: string; burst?: boolean; body: React.ReactNode };
 
 const vars = (t: Theme) =>
   ({
@@ -31,13 +32,92 @@ function Cutout({ seed, pos }: { seed: number; pos: "br" | "bl" }) {
   );
 }
 
-const DURATION = 6000;
+const DURATION = 8000;
 
 /** Big display word that always fits the slide width (wide Mona Sans ≈ 0.75em per character). */
 const fit = (text: string, max = 74) => {
   const longest = Math.max(1, ...text.split(" ").map((w) => w.length)); // words may wrap, but never break
   return { fontSize: `min(${max}px, ${(118 / longest).toFixed(1)}cqi)` };
 };
+
+const cssVar = (o: Record<string, string | number>) => o as React.CSSProperties;
+
+/** The line that opens a slide: words land one at a time, then the whole thing lifts away. */
+function Tease({ text }: { text: string }) {
+  return (
+    <div className="tease" aria-hidden>
+      <p className="display">
+        {text.split(" ").map((w, k) => (
+          <span key={k} style={cssVar({ "--k": k })}>{w} </span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
+/** A display word whose letters drop in one by one. */
+function Letters({ text }: { text: string }) {
+  let k = 0;
+  return (
+    <span className="letters" aria-label={text}>
+      {text.split(" ").map((word, w) => (
+        <span key={w} aria-hidden>
+          {[...word].map((ch) => (
+            <i key={k} style={cssVar({ "--k": k++ })}>{ch}</i>
+          ))}
+        </span>
+      )).flatMap((el, w) => (w ? [" ", el] : [el]))}
+    </span>
+  );
+}
+
+/** A number that counts up once its part of the slide has appeared. */
+function Count({ to, delay = 2300, suffix = "", decimals = 0 }: { to: number; delay?: number; suffix?: string; decimals?: number }) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return setV(to);
+    let raf = 0;
+    const timer = setTimeout(() => {
+      const t0 = performance.now();
+      const tick = (t: number) => {
+        const p = Math.min(1, (t - t0) / 900);
+        setV(to * (1 - (1 - p) ** 3));
+        if (p < 1) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+    };
+  }, [to, delay]);
+  return <>{decimals ? v.toFixed(decimals) : fmt(Math.round(v))}{suffix}</>;
+}
+
+/** Squares thrown out from the middle of the slide. */
+function Burst({ seed }: { seed: number }) {
+  return (
+    <div className="burst" aria-hidden>
+      {Array.from({ length: 22 }, (_, k) => {
+        // land above or below the text in the middle of the slide, never on it
+        const x = noise(k, seed) * 100 - 50;
+        const y = (k % 2 ? 1 : -1) * (36 + noise(k, seed + 1) * 46);
+        return (
+          <i
+            key={k}
+            style={cssVar({
+              "--x": `${x.toFixed(1)}cqi`,
+              "--y": `${y.toFixed(1)}cqi`,
+              "--r": `${Math.round(noise(k, seed + 2) * 180 - 90)}deg`,
+              "--k": k,
+              background: k % 3 === 0 ? "var(--ink)" : k % 3 === 1 ? "var(--pop)" : "var(--l2)",
+            })}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 const day = (d: string) =>
   new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
@@ -59,6 +139,7 @@ export default function Story({
   const [themeId, setThemeId] = useState(initialTheme);
   const [style, setStyle] = useState<CardStyle>(initialStyle);
   const [copied, setCopied] = useState(false);
+  const [sound, setSound] = useState(true);
   const theme = THEMES[themeId];
 
   const slides = useMemo(() => buildSlides(s), [s]);
@@ -79,6 +160,57 @@ export default function Story({
   );
   const next = useCallback(() => go(iRef.current + 1), [go]);
   const prev = useCallback(() => go(iRef.current - 1), [go]);
+
+  // music: starts as soon as the browser allows it (it needs one tap or key press on a fresh page load)
+  const music = useRef<Music | null>(null);
+  useEffect(() => {
+    const m = (music.current = new Music());
+    try {
+      if (localStorage.getItem("gw-sound") === "off") {
+        setSound(false);
+        m.setMuted(true);
+      }
+    } catch {}
+    m.start();
+    const wake = () => m.start();
+    window.addEventListener("pointerdown", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+      m.stop();
+    };
+  }, []);
+  useEffect(() => music.current?.setSection(i), [i]);
+  useEffect(() => music.current?.hold(paused), [paused]);
+  function toggleSound() {
+    const on = !sound;
+    setSound(on);
+    music.current?.setMuted(!on);
+    try {
+      localStorage.setItem("gw-sound", on ? "on" : "off");
+    } catch {}
+  }
+
+  // hold to pause: only a press longer than a tap counts, and letting go of a hold doesn't also skip
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasHeld = useRef(false);
+  const press = () => {
+    wasHeld.current = false;
+    if (iRef.current >= last) return;
+    holdTimer.current = setTimeout(() => {
+      wasHeld.current = true;
+      setPaused(true);
+    }, 220);
+  };
+  const release = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    setPaused(false);
+  };
+  const tap = (fn: () => void) => () => {
+    if (!wasHeld.current) fn();
+  };
+
 
   // autoplay with pause/resume
   const started = useRef(0);
@@ -132,11 +264,12 @@ export default function Story({
   return (
     <main className="story">
       <div
-        className="stage"
+        className={`stage${paused ? " held" : ""}`}
         style={{ ...vars(current), "--dur": `${DURATION}ms` } as React.CSSProperties}
-        onPointerDown={() => i < last && setPaused(true)}
-        onPointerUp={() => setPaused(false)}
-        onPointerLeave={() => setPaused(false)}
+        onPointerDown={press}
+        onPointerUp={release}
+        onPointerLeave={release}
+        onPointerCancel={release}
       >
         {from !== i && <div className="under" style={vars(themeAt(from))} aria-hidden />}
         <div className="bars" aria-hidden>
@@ -152,20 +285,25 @@ export default function Story({
             <img src={s.avatarUrl} alt="" />@{s.login}
             {mock && <small>sample data</small>}
           </div>
-          <Link href="/" className="close">Close</Link>
+          <div className="ctl">
+            <button className="close" onClick={toggleSound} aria-pressed={sound}>{sound ? "Sound on" : "Sound off"}</button>
+            <Link href="/" className="close">Close</Link>
+          </div>
         </div>
 
         {i < last && (
           <>
-            <div className="tap left" onClick={prev} aria-label="Previous" />
-            <div className="tap right" onClick={next} aria-label="Next" />
+            <div className="tap left" onClick={tap(prev)} aria-label="Previous" />
+            <div className="tap right" onClick={tap(next)} aria-label="Next" />
           </>
         )}
 
         {i < last ? (
           <section className={`slide${from !== i ? " wipe" : ""}`} key={i} style={vars(current)} aria-live="polite">
             {slides[i].cut && <Cutout seed={i * 7 + 3} pos={slides[i].cut!} />}
-            {slides[i].body}
+            {slides[i].burst && <Burst seed={i} />}
+            {slides[i].tease && <Tease text={slides[i].tease!} />}
+            <div className={`reveal${slides[i].tease ? "" : " now"}`}>{slides[i].body}</div>
           </section>
         ) : (
           <section className={`slide share${from !== i ? " wipe" : ""}`} key="share" style={vars(current)}>
@@ -222,6 +360,7 @@ function buildSlides(s: WrappedStats): Slide[] {
   const T = SLIDE_THEMES;
   const out: Slide[] = [];
   const first = s.name.split(" ")[0];
+  const k = (n: number) => cssVar({ "--k": n });
 
   out.push({
     theme: T[0],
@@ -230,8 +369,9 @@ function buildSlides(s: WrappedStats): Slide[] {
       <>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className="avatar" src={s.avatarUrl} alt="" />
-        <h1 className="display" style={{ fontSize: "clamp(40px, 12vw, 60px)" }}>
-          {first}&apos;s {s.year} on GitHub
+        <PixelNumber value={String(s.year)} label={String(s.year)} maxCell={16} />
+        <h1 className="display" style={fit(`${first}'s year`, 60)}>
+          <Letters text={`${first}'s year on GitHub`} />
         </h1>
         <p className="aside">Tap the right side to go forward, the left to go back. Hold to pause.</p>
       </>
@@ -240,6 +380,7 @@ function buildSlides(s: WrappedStats): Slide[] {
 
   out.push({
     theme: T[1],
+    tease: "First, the big number.",
     body: (
       <>
         <p className="say">This year you made</p>
@@ -247,10 +388,10 @@ function buildSlides(s: WrappedStats): Slide[] {
         <p className="say">contributions.</p>
         {s.source !== "public" && (
           <ul className="facts">
-            <li><span>Commits</span><b>{fmt(s.commits)}</b></li>
-            <li><span>Pull requests</span><b>{fmt(s.pullRequests)}</b></li>
-            <li><span>Code reviews</span><b>{fmt(s.reviews)}</b></li>
-            <li><span>Issues</span><b>{fmt(s.issues)}</b></li>
+            <li style={k(0)}><span>Commits</span><b><Count to={s.commits} delay={3100} /></b></li>
+            <li style={k(1)}><span>Pull requests</span><b><Count to={s.pullRequests} delay={3200} /></b></li>
+            <li style={k(2)}><span>Code reviews</span><b><Count to={s.reviews} delay={3300} /></b></li>
+            <li style={k(3)}><span>Issues</span><b><Count to={s.issues} delay={3400} /></b></li>
           </ul>
         )}
       </>
@@ -259,13 +400,16 @@ function buildSlides(s: WrappedStats): Slide[] {
 
   out.push({
     theme: T[2],
+    tease: "How often did you show up?",
     body: (
       <>
         <p className="say">You showed up on</p>
         <PixelNumber value={String(s.activeDays)} label={String(s.activeDays)} />
         <p className="say">days.</p>
         <div className="cal"><Calendar days={s.days} year={s.year} /></div>
-        <p className="aside">That&apos;s {Math.round((s.activeDays / Math.max(1, s.days.length)) * 100)}% of the year so far.</p>
+        <p className="aside">
+          That&apos;s <b><Count to={Math.round((s.activeDays / Math.max(1, s.days.length)) * 100)} delay={3300} suffix="%" /></b> of the year so far.
+        </p>
       </>
     ),
   });
@@ -273,11 +417,15 @@ function buildSlides(s: WrappedStats): Slide[] {
   out.push({
     theme: T[3],
     cut: "br",
+    tease: "And your best run?",
     body: (
       <>
         <p className="say">Your longest streak was</p>
         <PixelNumber value={String(s.longestStreak)} label={String(s.longestStreak)} maxCell={30} />
         <p className="say">{s.longestStreak === 1 ? "day." : "days in a row."}</p>
+        <div className="run" aria-hidden>
+          {Array.from({ length: Math.min(s.longestStreak, 60) }, (_, n) => <i key={n} style={k(n)} />)}
+        </div>
         {s.longestStreakStart && s.longestStreakEnd && s.longestStreak > 1 && (
           <p className="aside">It ran from <b>{day(s.longestStreakStart)}</b> to <b>{day(s.longestStreakEnd)}</b>.</p>
         )}
@@ -287,20 +435,20 @@ function buildSlides(s: WrappedStats): Slide[] {
 
   if (s.bestMonth) {
     const max = Math.max(...s.months, 1);
+    const name = MONTHS_LONG[s.bestMonth.month];
     out.push({
       theme: T[4],
+      tease: "One month stood out.",
       body: (
         <>
           <p className="say soft">Your busiest month was</p>
-          <h2 className="display" style={{ ...fit(MONTHS_LONG[s.bestMonth.month]), color: "var(--pop)" }}>
-            {MONTHS_LONG[s.bestMonth.month]}
-          </h2>
-          <p className="say soft">with {plural(s.bestMonth.count, "contribution")}.</p>
+          <h2 className="display" style={{ ...fit(name), color: "var(--pop)" }}><Letters text={name} /></h2>
+          <p className="say soft">with <Count to={s.bestMonth.count} delay={2700} /> contributions.</p>
           <div className="cols" aria-hidden>
-            {s.months.map((m, k) => (
-              <div key={k}>
-                <i className={k === s.bestMonth!.month ? "top" : ""} style={{ height: `${(m / max) * 100}%`, ["--k" as string]: k }} />
-                <span>{MONTHS[k][0]}</span>
+            {s.months.map((m, n) => (
+              <div key={n}>
+                <i className={n === s.bestMonth!.month ? "top" : ""} style={{ height: `${(m / max) * 100}%`, ...k(n) }} />
+                <span>{MONTHS[n][0]}</span>
               </div>
             ))}
           </div>
@@ -314,15 +462,16 @@ function buildSlides(s: WrappedStats): Slide[] {
   out.push({
     theme: T[5],
     cut: "bl",
+    tease: "One day of the week, too.",
     body: (
       <>
         <p className="say soft">You got the most done on</p>
-        <h2 className="display" style={fit(WEEKDAYS[wbest] + "s")}>{WEEKDAYS[wbest]}s</h2>
+        <h2 className="display" style={fit(WEEKDAYS[wbest] + "s")}><Letters text={WEEKDAYS[wbest] + "s"} /></h2>
         <div className="cols" style={{ height: 130 }} aria-hidden>
-          {s.weekdays.map((w, k) => (
-            <div key={k}>
-              <i className={k === wbest ? "top" : ""} style={{ height: `${(w / wmax) * 100}%`, ["--k" as string]: k }} />
-              <span>{WEEKDAYS[k].slice(0, 3)}</span>
+          {s.weekdays.map((w, n) => (
+            <div key={n}>
+              <i className={n === wbest ? "top" : ""} style={{ height: `${(w / wmax) * 100}%`, ...k(n) }} />
+              <span>{WEEKDAYS[n].slice(0, 3)}</span>
             </div>
           ))}
         </div>
@@ -338,25 +487,30 @@ function buildSlides(s: WrappedStats): Slide[] {
   if (s.topLanguages.length) {
     const top = s.topLanguages[0];
     const ink = inkFor(top.color);
+    const basis =
+      s.source === "graphql"
+        ? "Your commits to each repository, split by how much of its code is in each language."
+        : s.source === "public"
+          ? "Measured by the amount of code in the public repositories you pushed to this year."
+          : "Sample data.";
     out.push({
       // this slide takes the colour GitHub uses for your top language
       theme: makeTheme(16, "language", top.color, ink, ink === "#ffffff" ? LANG.JavaScript : "#14110f"),
+      tease: "What did you write in?",
       body: (
         <>
           <p className="say soft">Most of your code was</p>
-          <h2 className="display" style={fit(top.name)}>{top.name}</h2>
+          <h2 className="display" style={fit(top.name)}><Letters text={top.name} /></h2>
           <div className="langs">
-            {s.topLanguages.map((l) => (
-              <div className="lang" key={l.name}>
+            {s.topLanguages.map((l, n) => (
+              <div className="lang" key={l.name} style={k(n)}>
                 <span>{l.name}</span>
-                <span>{l.share}%</span>
+                <span><Count to={l.share} delay={2700 + n * 130} suffix="%" decimals={1} /></span>
                 <div className="track"><i style={{ width: `${l.share}%` }} /></div>
               </div>
             ))}
           </div>
-          <p className="aside">
-            Share of {s.source === "graphql" ? "commits" : "repositories"} by main language. This slide is the colour GitHub uses for {top.name}.
-          </p>
+          <p className="aside">{basis}</p>
         </>
       ),
     });
@@ -365,6 +519,7 @@ function buildSlides(s: WrappedStats): Slide[] {
   out.push({
     theme: T[7],
     cut: "bl",
+    tease: "Did anyone notice?",
     body: (
       <>
         <p className="say">Your repositories have</p>
@@ -382,11 +537,12 @@ function buildSlides(s: WrappedStats): Slide[] {
 
   out.push({
     theme: T[8],
-    cut: "br",
+    burst: true,
+    tease: `So what kind of year was ${s.year}?`,
     body: (
       <>
         <p className="say soft">If {s.year} had a title, it would be</p>
-        <h2 className="display" style={fit(s.persona.title, 82)}>{s.persona.title}</h2>
+        <h2 className="display" style={fit(s.persona.title, 82)}><Letters text={s.persona.title} /></h2>
         <p className="say soft">{s.persona.blurb}</p>
       </>
     ),
@@ -403,8 +559,10 @@ function Calendar({ days, year }: { days: WrappedStats["days"]; year: number }) 
   const level = (c: number) => (c === 0 ? 0 : c <= q1 ? 1 : c <= q2 ? 2 : c <= q3 ? 3 : 4);
   return (
     <div className="cells" aria-hidden>
-      {Array.from({ length: offset }, (_, k) => <i key={`p${k}`} data-l="x" />)}
-      {days.map((d) => <i key={d.date} data-l={level(d.count)} title={`${d.date}: ${d.count}`} />)}
+      {Array.from({ length: offset }, (_, n) => <i key={`p${n}`} data-l="x" />)}
+      {days.map((d, n) => (
+        <i key={d.date} data-l={level(d.count)} style={cssVar({ "--c": Math.floor((offset + n) / 7) })} />
+      ))}
     </div>
   );
 }

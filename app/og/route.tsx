@@ -1,6 +1,5 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { ImageResponse } from "next/og";
+import { MONA } from "@/lib/fonts";
 import { getWrapped, WrappedError } from "@/lib/github";
 import { litLevel, textToColumns } from "@/lib/pixels";
 import { fmt, getStyle, getTheme, MONTHS_LONG, plural, type Theme } from "@/lib/themes";
@@ -10,27 +9,19 @@ export const runtime = "nodejs";
 
 const W = 1200;
 const H = 630;
-const FONT_DIR = path.join(process.cwd(), "node_modules/@fontsource/mona-sans/files");
-
-let fonts: Promise<{ name: string; data: Buffer; weight: 400 | 600 | 800; style: "normal" }[]> | null = null;
-function loadFonts() {
-  fonts ??= Promise.all(
-    ([400, 600, 800] as const).map(async (weight) => ({
-      name: "Mona Sans",
-      data: await readFile(path.join(FONT_DIR, `mona-sans-latin-${weight}-normal.woff`)),
-      weight,
-      style: "normal" as const,
-    })),
-  );
-  return fonts;
-}
+const fonts = ([400, 600, 800] as const).map((weight) => ({
+  name: "Mona Sans",
+  data: Buffer.from(MONA[weight], "base64"),
+  weight,
+  style: "normal" as const,
+}));
 
 export async function GET(req: Request) {
   const sp = new URL(req.url).searchParams;
   const year = Number(sp.get("year")) || new Date().getFullYear();
   const t = getTheme(sp.get("theme"));
   const style = getStyle(sp.get("style"));
-  const opts = { width: W, height: H, fonts: await loadFonts() };
+  const opts = { width: W, height: H, fonts };
 
   let s: WrappedStats;
   try {
