@@ -80,7 +80,17 @@ async function fromGraphQL(login: string, year: number, token: string): Promise<
   // 70% TypeScript and 30% CSS count as 70 TypeScript and 30 CSS.
   const langScore = new Map<string, { color: string; score: number }>();
   const byRepo = cc.commitContributionsByRepository as any[];
+  const sampled = await languagesFromCommits(u.login, year, token, byRepo);
   for (const r of byRepo) {
+    const touched = sampled.get(r.repository.nameWithOwner);
+    if (touched) {
+      for (const [name, share] of touched) {
+        const cur = langScore.get(name) ?? { color: LANG_COLORS[name] ?? "#8b949e", score: 0 };
+        cur.score += r.contributions.totalCount * share;
+        langScore.set(name, cur);
+      }
+      continue;
+    }
     const edges = ((r.repository.languages?.edges ?? []) as any[]).filter((e) => !NOT_CODE.has(e.node.name));
     const total = edges.reduce((sum, e) => sum + weight(e.node.name, e.size), 0);
     if (!total) continue;
@@ -108,6 +118,7 @@ async function fromGraphQL(login: string, year: number, token: string): Promise<
     avatarUrl: u.avatarUrl,
     year,
     source: "graphql",
+    languageBasis: sampled.size ? "changes" : "contents",
     totalContributions: cc.contributionCalendar.totalContributions,
     commits: cc.totalCommitContributions + cc.restrictedContributionsCount,
     pullRequests: cc.totalPullRequestContributions,
@@ -122,6 +133,84 @@ async function fromGraphQL(login: string, year: number, token: string): Promise<
       : null,
     days,
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Languages from what the commits actually changed                    */
+/* ------------------------------------------------------------------ */
+
+const EXT: Record<string, string> = {
+  ts: "TypeScript", tsx: "TypeScript", mts: "TypeScript", cts: "TypeScript",
+  js: "JavaScript", jsx: "JavaScript", mjs: "JavaScript", cjs: "JavaScript",
+  php: "PHP", vue: "Vue", svelte: "Svelte", py: "Python", go: "Go", rs: "Rust", java: "Java", kt: "Kotlin",
+  swift: "Swift", dart: "Dart", rb: "Ruby", c: "C", h: "C", cpp: "C++", cc: "C++", hpp: "C++", ino: "C++",
+  cs: "C#", css: "CSS", scss: "SCSS", html: "HTML", qml: "QML", sh: "Shell", lua: "Lua", ex: "Elixir", zig: "Zig",
+};
+// generated, vendored or bundled files say nothing about what someone wrote
+const SKIP = /(^|\/)(node_modules|vendor|dist|build|public\/build|\.next|storage|coverage)\/|\.min\.|\.map$|\.d\.ts$|-lock\.|\.lock$/;
+
+function languageOf(file: string): string | null {
+  if (SKIP.test(file)) return null;
+  if (file.endsWith(".blade.php")) return "Blade";
+  return EXT[file.split(".").pop()?.toLowerCase() ?? ""] ?? null;
+}
+
+const REPOS_SAMPLED = 10;
+const COMMITS_SAMPLED = 8;
+
+/**
+ * For the repositories with the most commits, look at a spread of the user's own commits this year
+ * and measure which languages the changed lines were in. Every sampled commit counts the same, so one
+ * huge commit cannot drown out the rest. Returns repo -> (language -> share of that repo's commits).
+ * Any failure (rate limit, no access) just leaves that repository out, and the caller falls back.
+ */
+async function languagesFromCommits(login: string, year: number, token: string, byRepo: any[]) {
+  const headers = { ...UA, Authorization: `bearer ${token}`, Accept: "application/vnd.github+json" };
+  const out = new Map<string, Map<string, number>>();
+  const top = [...byRepo].sort((a, b) => b.contributions.totalCount - a.contributions.totalCount).slice(0, REPOS_SAMPLED);
+
+  await Promise.all(
+    top.map(async (r) => {
+      const repo: string = r.repository.nameWithOwner;
+      try {
+        const list = await fetch(
+          `https://api.github.com/repos/${repo}/commits?author=${login}&since=${year}-01-01T00:00:00Z&until=${year}-12-31T23:59:59Z&per_page=100`,
+          { headers, next: { revalidate: REVALIDATE } },
+        );
+        if (!list.ok) return;
+        const commits = ((await list.json()) as any[]).filter((c) => (c.parents?.length ?? 1) < 2); // no merge commits
+        if (!commits.length) return;
+        const step = Math.max(1, Math.floor(commits.length / COMMITS_SAMPLED));
+        const picks = commits.filter((_, k) => k % step === 0).slice(0, COMMITS_SAMPLED);
+
+        const shares = new Map<string, number>();
+        let counted = 0;
+        await Promise.all(
+          picks.map(async (c) => {
+            // a commit never changes, so its details can be cached for a long time
+            const res = await fetch(`https://api.github.com/repos/${repo}/commits/${c.sha}`, { headers, next: { revalidate: 60 * 60 * 24 * 30 } });
+            if (!res.ok) return;
+            const files = ((await res.json()).files ?? []) as { filename: string; changes: number }[];
+            const lines = new Map<string, number>();
+            for (const f of files) {
+              const lang = languageOf(f.filename);
+              if (lang) lines.set(lang, (lines.get(lang) ?? 0) + f.changes);
+            }
+            const total = [...lines.values()].reduce((x, y) => x + y, 0);
+            if (!total) return;
+            counted++;
+            for (const [lang, n] of lines) shares.set(lang, (shares.get(lang) ?? 0) + n / total);
+          }),
+        );
+        if (counted < 2) return; // too little to go on
+        for (const [lang, v] of shares) shares.set(lang, v / counted);
+        out.set(repo, shares);
+      } catch {
+        // leave this repository to the fallback
+      }
+    }),
+  );
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -354,6 +443,7 @@ const weight = (_name: string, bytes: number) => bytes;
 const NOT_CODE = new Set(["Jupyter Notebook", "Dockerfile", "Makefile", "Procfile", "Batchfile", "CMake", "Roff", "TeX", ...MARKUP]);
 
 const LANG_COLORS: Record<string, string> = {
+  Blade: "#f7523f", QML: "#44a51c", SCSS: "#c6538c",
   TypeScript: "#3178c6", JavaScript: "#f1e05a", Python: "#3572A5", Go: "#00ADD8", Rust: "#dea584",
   Java: "#b07219", "C++": "#f34b7d", C: "#555555", "C#": "#178600", PHP: "#4F5D95", Ruby: "#701516",
   Swift: "#F05138", Kotlin: "#A97BFF", Dart: "#00B4AB", HTML: "#e34c26", CSS: "#663399", Shell: "#89e051",

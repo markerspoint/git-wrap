@@ -525,11 +525,11 @@ function buildSlides(s: WrappedStats): Slide[] {
     const top = s.topLanguages[0];
     const ink = inkFor(top.color);
     const basis =
-      s.source === "graphql"
-        ? "Your commits to each repository, split by how much of its code is in each language. Template and styling languages (Blade, HTML, CSS) are left out."
-        : s.source === "public"
-          ? "Measured by the amount of code in the public repositories you pushed to this year. Template and styling languages (Blade, HTML, CSS) are left out."
-          : "Sample data.";
+      s.languageBasis === "changes"
+        ? "Measured from the lines you changed in a sample of your commits this year."
+        : s.source === "mock"
+          ? "Sample data."
+          : "Estimated from the code in the repositories you worked on. Template and styling languages (Blade, HTML, CSS) are left out.";
     out.push({
       // this slide takes the colour GitHub uses for your top language
       theme: makeTheme(16, "language", top.color, ink, ink === "#ffffff" ? LANG.JavaScript : "#14110f"),

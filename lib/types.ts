@@ -8,6 +8,8 @@ export type WrappedStats = {
   avatarUrl: string;
   year: number;
   source: "graphql" | "public" | "mock";
+  /** "changes": measured from the files the commits touched. "contents": estimated from what is in the repositories. */
+  languageBasis?: "changes" | "contents";
 
   totalContributions: number;
   commits: number;

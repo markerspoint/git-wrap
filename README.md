@@ -29,9 +29,9 @@ Each slide opens with a one-line question, then reveals its parts in time with t
 
 ## How the top language is worked out
 
-With a `GITHUB_TOKEN`: your commits to each repository this year are split across that repository's languages in proportion to how much of its code is in each. 100 commits to a repo that is 70% TypeScript and 30% CSS count as 70 TypeScript and 30 CSS.
+With a `GITHUB_TOKEN`: for the ten repositories you committed to most, the app takes a spread of up to eight of your own commits from the year and measures which languages the changed lines were in (by file extension, skipping lock files, bundles and vendored code). Each sampled commit counts the same, and each repository is weighted by how many commits you made there. This costs up to about 90 extra API calls per person; commit details are cached for 30 days.
 
-Template and styling languages (Blade, HTML, CSS, SCSS and similar) are left out of the ranking. The split is based on what is in the whole repository, not on what each commit touched, so a repository with many Blade or HTML views would otherwise count all your commits there as mostly markup.
+Repositories outside that top ten, or where sampling fails, are estimated instead from the mix of code in the repository, with template and styling languages (Blade, HTML, CSS) left out, because repository contents say what is there, not what you wrote.
 
 Without a token: the amount of code, by language, in the public repositories you pushed to this year.
 
