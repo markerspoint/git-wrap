@@ -23,7 +23,7 @@ Each slide is a flat, full-bleed colour pair taken from the colours GitHub uses 
 
 ## Music and motion
 
-The story plays a short synthesised groove made with the Web Audio API (`lib/music.ts`), so there are no audio files and nothing to license. It adds a layer on each slide and plays a fill on every slide change. Browsers only allow sound after a tap or key press, so on a direct link the music starts with the first tap. "Sound on / Sound off" in the top bar mutes it and remembers the choice.
+The story plays an upbeat, major-key synthesised groove (124 bpm, D–A–Bm–G) made with the Web Audio API (`lib/music.ts`), so there are no audio files and nothing to license. It adds a layer on each slide and plays a fill on every slide change. Browsers only allow sound after a tap or key press, so on a direct link the music starts with the first tap. "Sound on / Sound off" in the top bar mutes it and remembers the choice.
 
 Each slide opens with a one-line question, then reveals its parts in time with the beat: numbers pop in cell by cell, the calendar fills week by week, bars rise, figures count up.
 
