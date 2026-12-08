@@ -238,8 +238,15 @@ export default function Story({
     return () => window.removeEventListener("keydown", onKey);
   }, [next, prev]);
 
+  // a fingerprint of the numbers on the card, so a saved copy of the image is never reused after they change
+  const stamp = useMemo(() => {
+    const text = JSON.stringify([s.totalContributions, s.longestStreak, s.activeDays, s.stars, s.topLanguages, s.persona.title]);
+    let h = 0;
+    for (let n = 0; n < text.length; n++) h = (h * 31 + text.charCodeAt(n)) >>> 0;
+    return h.toString(36);
+  }, [s]);
   const cardUrl = (st: CardStyle) => {
-    const q = new URLSearchParams({ u: s.login, year: String(s.year), theme: String(themeId), style: st, format: "story" });
+    const q = new URLSearchParams({ u: s.login, year: String(s.year), theme: String(themeId), style: st, format: "story", v: stamp });
     if (mock) q.set("mock", "1");
     return `/og?${q}`;
   };
