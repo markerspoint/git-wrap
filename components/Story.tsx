@@ -526,7 +526,7 @@ function buildSlides(s: WrappedStats): Slide[] {
     const ink = inkFor(top.color);
     const basis =
       s.source === "graphql"
-        ? "Your commits to each repository, split by how much of its code is in each language."
+        ? "Your commits to each repository, split by how much of its code is in each language. Template and styling languages (Blade, HTML, CSS) count at half weight because their files are bulky."
         : s.source === "public"
           ? "Measured by the amount of code in the public repositories you pushed to this year."
           : "Sample data.";

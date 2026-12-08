@@ -81,12 +81,12 @@ async function fromGraphQL(login: string, year: number, token: string): Promise<
   const langScore = new Map<string, { color: string; score: number }>();
   const byRepo = cc.commitContributionsByRepository as any[];
   for (const r of byRepo) {
-    const langs = r.repository.languages;
-    if (!langs?.totalSize) continue;
-    for (const e of langs.edges) {
-      if (NOT_CODE.has(e.node.name)) continue;
+    const edges = ((r.repository.languages?.edges ?? []) as any[]).filter((e) => !NOT_CODE.has(e.node.name));
+    const total = edges.reduce((sum, e) => sum + weight(e.node.name, e.size), 0);
+    if (!total) continue;
+    for (const e of edges) {
       const cur = langScore.get(e.node.name) ?? { color: e.node.color ?? "#888888", score: 0 };
-      cur.score += r.contributions.totalCount * (e.size / langs.totalSize);
+      cur.score += r.contributions.totalCount * (weight(e.node.name, e.size) / total);
       langScore.set(e.node.name, cur);
     }
   }
@@ -166,7 +166,7 @@ async function fromPublic(login: string, year: number): Promise<WrappedStats> {
     for (const [name, bytes] of Object.entries(langs)) {
       if (NOT_CODE.has(name)) continue;
       const cur = langScore.get(name) ?? { color: LANG_COLORS[name] ?? "#8b949e", score: 0 };
-      cur.score += bytes;
+      cur.score += weight(name, bytes);
       langScore.set(name, cur);
     }
   }
@@ -341,6 +341,16 @@ function toLanguages(m: Map<string, { color: string; score: number }>): Language
 
 /** Things GitHub counts as languages that nobody would call "the language I wrote". */
 const NOT_CODE = new Set(["Jupyter Notebook", "Dockerfile", "Makefile", "Procfile", "Batchfile", "CMake", "Roff", "TeX"]);
+
+/**
+ * Template and styling languages. Their files are bulky for the amount of work in them
+ * (a Blade or HTML view is mostly markup), so byte counts overstate them. They count at half weight.
+ */
+const MARKUP = new Set([
+  "Blade", "HTML", "CSS", "SCSS", "Sass", "Less", "Stylus", "Twig", "EJS", "Handlebars", "Mustache",
+  "Pug", "Haml", "Smarty", "Liquid", "Jinja", "HTML+ERB", "HTML+Razor", "Nunjucks",
+]);
+const weight = (name: string, bytes: number) => (MARKUP.has(name) ? bytes * 0.5 : bytes);
 
 const LANG_COLORS: Record<string, string> = {
   TypeScript: "#3178c6", JavaScript: "#f1e05a", Python: "#3572A5", Go: "#00ADD8", Rust: "#dea584",

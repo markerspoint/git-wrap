@@ -31,6 +31,8 @@ Each slide opens with a one-line question, then reveals its parts in time with t
 
 With a `GITHUB_TOKEN`: your commits to each repository this year are split across that repository's languages in proportion to how much of its code is in each. 100 commits to a repo that is 70% TypeScript and 30% CSS count as 70 TypeScript and 30 CSS.
 
+Template and styling languages (Blade, HTML, CSS, SCSS and similar) count at half weight: their files are bulky for the amount of work in them, so raw size overstates them.
+
 Without a token: the amount of code, by language, in the public repositories you pushed to this year.
 
 Private repositories only count if the token can read them (a classic token with the `repo` scope, and then only for the token's owner).
